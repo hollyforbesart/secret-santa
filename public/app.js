@@ -550,7 +550,7 @@
       <div class="card" id="items">${wishItems(w.items, { canDelete: true }) || '<p class="muted" style="margin:0">Nothing yet — add your first idea below.</p>'}</div>
       <form class="card" id="wish-form" novalidate>
         <h3>➕ Add an idea</h3>
-        <label for="text">What would you like?<span class="hint">e.g. "Blue water bottle from PriceSmart" or "Gift card for Massy"</span></label>
+        <label for="text">What would you like?</label>
         <textarea id="text" maxlength="300" required></textarea>
         <label for="link">Link (optional)<span class="hint">Paste a web link to the item, if you have one.</span></label>
         <input id="link" type="text" inputmode="url" autocapitalize="off" maxlength="500">
