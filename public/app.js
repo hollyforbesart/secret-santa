@@ -92,12 +92,12 @@
     if (o.phase === 'drawn') {
       const days = daysToChristmas();
       t.push({ key: 'drawn', label: '🎅 Time to draw!', text: [
-        `🎄 Everyone's participation is confirmed — it's time to draw names!`,
+        `🎅 *Secret Santa Update:*`,
+        `\n🎄 Everyone's participation is confirmed — it's time to draw names!`,
         `\n🎡 Open the link, sign in with your name and PIN, and spin the wheel to draw your person:`, link,
         `\n📝 While you're there, add to your wish list or share a bit about yourself — likes, dislikes, clothes and shoe sizes — so your Secret Santa can find something you'll love.`,
         st.budget ? `\n🎁 Budget: ${st.budget}` : '',
         days > 1 ? `⏳ Christmas is ${days} days away!` : days === 1 ? '⏳ Christmas is tomorrow!' : '',
-        `\nShh, keep who you got a secret 🤫`,
       ].filter(Boolean).join('\n') });
     }
     const noSpin = o.phase === 'drawn' ? yes.filter((p) => p.in_draw && !p.spun) : [];
