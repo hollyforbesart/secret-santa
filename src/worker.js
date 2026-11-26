@@ -316,8 +316,8 @@ async function runDraw(env, ctx, { manual = false } = {}) {
     await env.DB.batch(stmts);
     await addLog(env, `Names drawn ${manual ? 'by the organizer' : 'automatically'} for ${cycle.length} people.`);
     await notify(env, ctx, cycle.map((p) => p.id), {
-      title: '🎅 Names have been drawn!',
-      body: 'Open the Secret Santa site and spin the wheel to find out who you got!',
+      title: "🎅 Everyone's in — time to draw your name!",
+      body: 'Open the Secret Santa site and spin the wheel to draw your person!',
       url: '/#home',
       email: true,
     });

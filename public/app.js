@@ -90,11 +90,15 @@
       ].join('\n') });
     }
     if (o.phase === 'drawn') {
-      t.push({ key: 'drawn', label: '🎅 Names are drawn!', text: [
-        `🎅 Names have been drawn!`,
-        `Open the link, sign in, and spin the wheel to see who you got:`, link,
-        `\nShh, keep it a secret! 🤫 You can send your person anonymous questions on the site.`,
-      ].join('\n') });
+      const days = daysToChristmas();
+      t.push({ key: 'drawn', label: '🎅 Time to draw!', text: [
+        `🎄 Everyone's participation is confirmed — it's time to draw names!`,
+        `\n🎡 Open the link, sign in with your name and PIN, and spin the wheel to draw your person:`, link,
+        `\n📝 While you're there, add to your wish list or share a bit about yourself — likes, dislikes, clothes and shoe sizes — so your Secret Santa can find something you'll love.`,
+        st.budget ? `\n🎁 Budget: ${st.budget}` : '',
+        days > 1 ? `⏳ Christmas is ${days} days away!` : days === 1 ? '⏳ Christmas is tomorrow!' : '',
+        `\nShh, keep who you got a secret 🤫`,
+      ].filter(Boolean).join('\n') });
     }
     const noSpin = o.phase === 'drawn' ? yes.filter((p) => p.in_draw && !p.spun) : [];
     const noWish = yes.filter((p) => !p.wishes);
@@ -115,6 +119,11 @@
     ].filter(Boolean).join('\n') });
     t.push({ key: 'custom', label: '✏️ Write my own', text: `\n\n${link}` });
     return t;
+  }
+
+  function daysToChristmas() {
+    const [y, m, d] = new Date().toLocaleDateString('en-CA', { timeZone: TZ }).split('-').map(Number);
+    return Math.round((Date.UTC(y, 11, 25) - Date.UTC(y, m - 1, d)) / 86400000);
   }
 
   function whatsappInvite() {
@@ -201,7 +210,7 @@
     const items = [];
     if (st.rsvp_deadline && S.phase === 'rsvp') items.push(['📅', 'RSVP by', fmtDate(st.rsvp_deadline), '']);
     if (st.draw_at && S.phase !== 'drawn') items.push(['🎁', 'Names drawn on', fmtDate(st.draw_at), `at ${fmtTime(st.draw_at)} — automatically!`]);
-    if (S.phase === 'drawn') items.push(['🎁', 'Names drawn', 'Done! ✅', 'Sign in and spin to see who you got']);
+    if (S.phase === 'drawn') items.push(['🎡', 'Draw your name', "Everyone's in!", 'Sign in and spin to draw your person']);
     if (st.budget) items.push(['💰', 'Gift budget', st.budget, st.budget_note]);
     if (st.exchange_note) items.push(['🎄', 'Gift exchange', st.exchange_note, '']);
     return `<div class="info-grid">${items.map(([i, l, v, s]) => `<div class="info"><div class="icon" aria-hidden="true">${i}</div><div><div class="label">${esc(l)}</div><div class="value">${esc(v)}</div>${s ? `<div class="sub">${esc(s)}</div>` : ''}</div></div>`).join('')}</div>`;
@@ -248,8 +257,8 @@
         <a class="btn white" href="#decline">No thanks this year</a>
         ${S.participants.length ? `<p class="center small-text muted" style="margin:6px 0 0">Already said yes? <a href="#signin">Sign in here</a></p>` : ''}</div>`;
     } else {
-      actions = `<div class="card"><h2>${S.phase === 'drawn' ? 'Names have been drawn! 🎉' : 'RSVPs are closed'}</h2>
-        <p>${S.phase === 'drawn' ? 'Sign in to spin the wheel and see who you got.' : "Names will be drawn soon. If you're in, you can sign in to add your wish list."}</p>
+      actions = `<div class="card"><h2>${S.phase === 'drawn' ? "Everyone's in — time to draw! 🎉" : 'RSVPs are closed'}</h2>
+        <p>${S.phase === 'drawn' ? 'Sign in and spin the wheel to draw your Secret Santa person.' : "Names will be drawn soon. If you're in, you can sign in to add your wish list."}</p>
         <a class="btn big red" href="#signin">👋 Sign in</a>
         <p class="small-text muted">Missed the RSVP? Message the organizer.</p></div>`;
     }
@@ -367,10 +376,10 @@
     if (S.phase !== 'drawn' || !me.hasMatch) {
       const when = st.draw_at ? `on <strong>${esc(fmtDateTime(st.draw_at))}</strong>` : 'soon';
       main = S.phase === 'drawn'
-        ? `<div class="card green"><h2>⏳ Almost there</h2><p>Names have been drawn, and you're being added in. Check back shortly!</p></div>`
+        ? `<div class="card green"><h2>⏳ Almost there</h2><p>You're being added to the draw. Check back shortly!</p></div>`
         : `<div class="card green"><h2>✅ You're in!</h2><p style="margin:0">Names will be drawn ${when}. We'll let everyone know.</p></div>`;
     } else if (!me.spun) {
-      main = `<div class="card red center"><h2>🎅 Names have been drawn!</h2><p>Spin the wheel to find out who you're buying for. It's a secret — don't tell!</p>
+      main = `<div class="card red center"><h2>🎅 Everyone's in — time to draw!</h2><p>Spin the wheel to draw the person you're buying for. Keep it a secret! 🤫</p>
         <a class="btn big white" href="#spin" style="color:var(--red)">🎡 Spin the wheel!</a></div>`;
     } else {
       main = `<div class="card red center"><p style="margin:0">🤫 You're Secret Santa for</p><div class="display" style="font-size:2.4rem;margin:4px 0 14px">${esc(me.receiverName)}</div>
