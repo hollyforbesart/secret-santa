@@ -815,7 +815,7 @@ async function handleApi(req, env, ctx, url) {
       items: results.map((r) => ({ id: r.id, category: r.category, text: r.text, needed: !!r.needed, bringer: r.bringer_id ? r.bringer || 'Someone' : null, mine: !!me && r.bringer_id === me.id })),
     });
   }
-  const LUNCH_CATS = ['meats', 'sides', 'drinks', 'desserts'];
+  const LUNCH_CATS = ['meats', 'sides', 'drinks', 'desserts', 'supplies'];
   const lunchOpen = async () => {
     const s = await getSettings(env);
     if (s.lunch_visible !== '1' && !(await isAdmin(env, req))) fail(404, 'The lunch page is not ready yet.');
@@ -1049,7 +1049,7 @@ async function handleAdmin(req, env, ctx, path, method) {
   if (route('POST', '/api/admin/lunch/items')) {
     const b = await readBody(req);
     const text = clip(b.text, 120);
-    if (!['meats', 'sides', 'drinks', 'desserts'].includes(b.category)) fail(400, 'Please pick a category.');
+    if (!['meats', 'sides', 'drinks', 'desserts', 'supplies'].includes(b.category)) fail(400, 'Please pick a category.');
     if (!text) fail(400, "Please type what's needed.");
     await env.DB.prepare('INSERT INTO lunch_items (category, text, bringer_id, needed, created_at) VALUES (?, ?, NULL, 1, ?)').bind(b.category, text, nowIso()).run();
     return json({ ok: true });

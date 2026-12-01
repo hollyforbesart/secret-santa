@@ -751,7 +751,7 @@
   }
 
   // ------------------------------------------------------------ Christmas lunch (potluck)
-  const LUNCH_CATS = [['meats', '🍗', 'Meats', 'e.g. Baked ham'], ['sides', '🥗', 'Sides', 'e.g. Macaroni pie'], ['drinks', '🥤', 'Drinks', 'e.g. Sorrel'], ['desserts', '🍰', 'Desserts', 'e.g. Black cake']];
+  const LUNCH_CATS = [['meats', '🍗', 'Meats', 'e.g. Baked ham'], ['sides', '🥗', 'Sides', 'e.g. Macaroni pie'], ['drinks', '🥤', 'Drinks', 'e.g. Sorrel'], ['desserts', '🍰', 'Desserts', 'e.g. Black cake'], ['supplies', '🍽️', 'Plates & Supplies', 'e.g. Napkins']];
   async function viewLunch() {
     setTabs('lunch');
     const L = await api('/api/lunch');
