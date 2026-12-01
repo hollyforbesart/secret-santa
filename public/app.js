@@ -117,6 +117,15 @@
       st.budget ? `Budget: ${st.budget}${st.budget_note ? ` (${st.budget_note})` : ''}` : '',
       `\nNeed ideas? Check your person's wish list: ${link}`,
     ].filter(Boolean).join('\n') });
+    {
+      const days = daysToChristmas();
+      t.push({ key: 'lunch', label: '🍗 Lunch menu', text: [
+        `🎅 *Secret Santa Update:*`,
+        `\n🍗 Christmas lunch is a potluck${st.lunch_place ? ` at ${st.lunch_place}` : ''}${st.lunch_date ? ` on ${st.lunch_date}` : ''}${st.lunch_time && !/^tbd$/i.test(st.lunch_time) ? ` at ${st.lunch_time}` : ''}!`,
+        `\n📋 Open the link, tap the 🍗 Lunch tab, and pick something that's still needed or add what you're bringing:`, link,
+        days > 1 ? `\n⏳ Christmas is ${days} days away!` : '',
+      ].filter(Boolean).join('\n') });
+    }
     t.push({ key: 'custom', label: '✏️ Write my own', text: `\n\n${link}` });
     return t;
   }
@@ -224,7 +233,9 @@
     if (!me) { tabsEl.hidden = true; return; }
     const msgs = me.unreadGiftee + me.unreadSanta;
     const tab = (hash, icon, label, badge) => `<a href="#${hash}" class="${active === hash ? 'active' : ''}"><span class="ti" aria-hidden="true">${icon}</span>${label}${badge ? `<span class="badge">${badge}</span>` : ''}</a>`;
-    tabsEl.innerHTML = tab('home', '🏠', 'Home') + tab('mylist', '📝', 'My List') + tab('messages', '✉️', 'Messages', msgs) + tab('wall', '💬', 'Family Chat', me.wallNew);
+    tabsEl.innerHTML = tab('home', '🏠', 'Home') + tab('mylist', '📝', 'My List') + tab('messages', '✉️', 'Messages', msgs) + tab('wall', '💬', 'Family Chat', me.wallNew) + (S.lunchVisible ? tab('lunch', '🍗', 'Lunch') : '');
+    tabsEl.style.gridTemplateColumns = `repeat(${S.lunchVisible ? 5 : 4}, 1fr)`;
+    tabsEl.classList.toggle('five', !!S.lunchVisible);
     tabsEl.hidden = false;
   }
   const backLink = (hash = 'home', label = 'Back') => `<a class="back" href="#${hash}">← ${label}</a>`;
@@ -739,6 +750,51 @@
     refresh().then(() => setTabs('wall'));
   }
 
+  // ------------------------------------------------------------ Christmas lunch (potluck)
+  const LUNCH_CATS = [['meats', '🍗', 'Meats', 'e.g. Baked ham'], ['sides', '🥗', 'Sides', 'e.g. Macaroni pie'], ['drinks', '🥤', 'Drinks', 'e.g. Sorrel'], ['desserts', '🍰', 'Desserts', 'e.g. Black cake']];
+  async function viewLunch() {
+    setTabs('lunch');
+    const L = await api('/api/lunch');
+    const d = L.details;
+    const itemRow = (it) => {
+      let who;
+      if (it.bringer) {
+        who = it.mine
+          ? `<span class="tag yes">✅ You're bringing this</span><button class="link-btn" data-unclaim="${it.id}" data-needed="${it.needed ? 1 : 0}">${it.needed ? "I can't bring it anymore" : 'Remove'}</button>`
+          : `<span class="tag">🙋 ${esc(it.bringer)}</span>`;
+      } else {
+        who = `<span class="tag warn">Still needed</span>${S.me ? `<button class="btn small" data-claim="${it.id}">🙋 I'll bring this</button>` : ''}`;
+      }
+      return `<div class="lunch-item"><div class="li-text">${esc(it.text)}</div><div class="li-who">${who}</div></div>`;
+    };
+    const info = [['📅', 'When', d.date + (d.time ? ` · ${d.time}` : '')], ['📍', 'Where', d.place]].filter(([, , v]) => v);
+    app.innerHTML = `<div class="page-head"><h1>🍗 Christmas Lunch</h1></div>
+      ${!L.visible ? '<div class="card notice"><strong>👀 Preview:</strong> only you can see this page right now. Turn it on for the family from your organizer page.</div>' : ''}
+      <div class="info-grid">${info.map(([i, l, v]) => `<div class="info"><div class="icon" aria-hidden="true">${i}</div><div><div class="label">${l}</div><div class="value">${esc(v)}</div></div></div>`).join('')}</div>
+      ${d.note ? `<p style="font-size:1.1rem">${esc(d.note)}</p>` : ''}
+      ${LUNCH_CATS.map(([k, icon, label, ph]) => {
+        const items = L.items.filter((i) => i.category === k);
+        return `<div class="card"><h2>${icon} ${label}</h2>${items.map(itemRow).join('') || '<p class="muted">Nothing yet — be the first!</p>'}
+          ${S.me ? `<form class="lunch-add" data-cat="${k}" novalidate><label class="small-text" for="add-${k}">➕ Add what you're bringing</label>
+            <div class="row-inline"><input type="text" id="add-${k}" maxlength="120" placeholder="${esc(ph)}"><button class="btn small" type="submit">Add</button></div></form>` : ''}</div>`;
+      }).join('')}`;
+    app.querySelectorAll('[data-claim]').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
+      try { await api(`/api/lunch/items/${b.dataset.claim}/claim`, { method: 'POST' }); toast('Thank you! 🎉'); render(); } catch (err) { toast(err.message); render(); }
+    })));
+    app.querySelectorAll('[data-unclaim]').forEach((b) => b.addEventListener('click', async () => {
+      if (!confirm(b.dataset.needed === '1' ? "Take your name off this? It will show as still needed." : 'Remove this from the menu?')) return;
+      try { await api(`/api/lunch/items/${b.dataset.unclaim}/unclaim`, { method: 'POST' }); render(); } catch (err) { toast(err.message); }
+    }));
+    app.querySelectorAll('.lunch-add').forEach((f) => f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = f.querySelector('input');
+      if (!input.value.trim()) { input.focus(); return; }
+      busy(f.querySelector('[type=submit]'), async () => {
+        try { await api('/api/lunch/items', { method: 'POST', body: { category: f.dataset.cat, text: input.value } }); toast('Added! Thank you 🎉'); render(); } catch (err) { toast(err.message); }
+      });
+    }));
+  }
+
   // ------------------------------------------------------------ settings
   async function viewSettings() {
     setTabs('home');
@@ -781,11 +837,29 @@
       app.innerHTML = `<div class="page-head">${backLink('', 'Back to the site')}<h1>🔐 Organizer</h1></div>
         <form class="card" id="admin-login" novalidate><label for="pw">Organizer password</label><input id="pw" type="password" autocomplete="current-password"><button class="btn" type="submit">Sign in</button></form>`;
       const f = document.getElementById('admin-login');
-      f.addEventListener('submit', (e) => { e.preventDefault(); busy(f.querySelector('[type=submit]'), async () => { try { await api('/api/admin/login', { method: 'POST', body: { password: f.pw.value } }); render(); } catch (e2) { showError(f, e2.message); } }); });
+      f.addEventListener('submit', (e) => { e.preventDefault(); busy(f.querySelector('[type=submit]'), async () => { try { await api('/api/admin/login', { method: 'POST', body: { password: f.pw.value } }); await refresh(); render(); } catch (e2) { showError(f, e2.message); } }); });
       return;
     }
     const st = o.settings;
     const yes = o.people.filter((p) => p.rsvp === 'yes'), no = o.people.filter((p) => p.rsvp === 'no');
+    const lunch = await api('/api/lunch');
+    const catLabel = Object.fromEntries(LUNCH_CATS.map(([k, i, l]) => [k, `${i} ${l}`]));
+    const lunchCard = `<div class="card" id="lunch-card"><h3>🍗 Christmas Lunch</h3>
+      <label style="display:flex;gap:10px;align-items:center;font-weight:700"><input type="checkbox" id="lunch-visible" ${st.lunch_visible === '1' ? 'checked' : ''} style="width:26px;height:26px"> Show the lunch page to the family</label>
+      <p class="small-text muted">${st.lunch_visible === '1' ? 'The family can see the 🍗 Lunch tab.' : "Hidden — only you can see it. Turning it on doesn't send any notifications; use the WhatsApp message when you're ready."}</p>
+      <a class="btn small white" href="#lunch">👀 Preview the lunch page</a>
+      <form id="lunch-form" novalidate style="margin-top:12px">
+        <div class="row"><div><label for="lunch_date">Date</label><input id="lunch_date" type="text" value="${esc(st.lunch_date)}"></div>
+        <div><label for="lunch_time">Time</label><input id="lunch_time" type="text" value="${esc(st.lunch_time)}"></div></div>
+        <label for="lunch_place">Place</label><input id="lunch_place" type="text" value="${esc(st.lunch_place)}">
+        <label for="lunch_note">Note</label><textarea id="lunch_note">${esc(st.lunch_note)}</textarea>
+        <button class="btn white" type="submit">Save lunch details</button></form>
+      <form id="need-form" novalidate><h4 style="margin:6px 0 8px">➕ Add something that's needed</h4>
+        <div class="row"><div><select id="need-cat">${LUNCH_CATS.map(([k, i, l]) => `<option value="${k}">${i} ${l}</option>`).join('')}</select></div>
+        <div><input id="need-text" type="text" maxlength="120" placeholder="e.g. Pastelles"></div></div>
+        <button class="btn" type="submit">Add to the menu</button></form>
+      <div class="lunch-admin-list">${lunch.items.map((it) => `<div class="lunch-item"><div class="li-text"><span class="small-text muted">${catLabel[it.category] || ''}</span><br>${esc(it.text)}</div>
+        <div class="li-who">${it.bringer ? `<span class="tag yes">🙋 ${esc(it.bringer)}</span>` : '<span class="tag warn">Still needed</span>'}<button class="btn small white" data-lunch-del="${it.id}">Remove</button></div></div>`).join('') || '<p class="muted">No menu items yet.</p>'}</div></div>`;
     const phaseText = { rsvp: '🟢 RSVPs are open', closed: '🟡 RSVPs closed — waiting for the draw', drawn: '🎁 Names have been drawn' }[o.phase];
     const spunCount = yes.filter((p) => p.spun).length;
     const personRow = (p) => `<div class="person-row"><div class="pr-top"><span class="pr-name">${esc(p.name)}</span>
@@ -813,6 +887,8 @@
       <div class="card"><h3>📤 Share the invite</h3><p class="small-text">Post this in the family WhatsApp. Anyone can forward it.</p>
         <a class="btn whatsapp" href="${whatsappInvite()}" target="_blank" rel="noopener">Share on WhatsApp</a>
         <button class="btn white" data-act="copy">Copy the link</button></div>
+
+      ${lunchCard}
 
       <div class="card" id="wa-card"><h3>💬 WhatsApp messages</h3>
         <p class="small-text">Pick a message, change the words if you like, then tap the green button and choose your Secret Santa group. These never say who drew whom.</p>
@@ -867,6 +943,29 @@
       toast('Draw cancelled. Set a new draw date.'); reload();
     });
     app.querySelector('#late')?.addEventListener('change', async (e) => { await api('/api/admin/settings', { method: 'POST', body: { late_join: e.target.checked } }); toast('Saved ✅'); });
+    document.getElementById('lunch-visible').addEventListener('change', async (e) => {
+      const on = e.target.checked;
+      if (on && !confirm('Show the lunch page to everyone? (No notifications will be sent.)')) { e.target.checked = false; return; }
+      await api('/api/admin/settings', { method: 'POST', body: { lunch_visible: on } }); await refresh(); toast(on ? 'The family can now see the Lunch page.' : 'Lunch page hidden.'); reload();
+    });
+    const lf = document.getElementById('lunch-form');
+    lf.addEventListener('submit', (e) => {
+      e.preventDefault();
+      busy(lf.querySelector('[type=submit]'), async () => {
+        try { await api('/api/admin/settings', { method: 'POST', body: { lunch_date: lf.lunch_date.value, lunch_time: lf.lunch_time.value, lunch_place: lf.lunch_place.value, lunch_note: lf.lunch_note.value } }); toast('Saved ✅'); reload(); } catch (err) { showError(lf, err.message); }
+      });
+    });
+    const nf = document.getElementById('need-form');
+    nf.addEventListener('submit', (e) => {
+      e.preventDefault();
+      busy(nf.querySelector('[type=submit]'), async () => {
+        try { await api('/api/admin/lunch/items', { method: 'POST', body: { category: nf.querySelector('#need-cat').value, text: nf.querySelector('#need-text').value } }); toast('Added ✅'); reload(); } catch (err) { showError(nf, err.message); }
+      });
+    });
+    app.querySelectorAll('[data-lunch-del]').forEach((b) => b.addEventListener('click', async () => {
+      if (!confirm('Remove this from the lunch menu?')) return;
+      await api(`/api/admin/lunch/items/${b.dataset.lunchDel}`, { method: 'DELETE' }); reload();
+    }));
     const tpls = reminderTemplates(o), waText = document.getElementById('wa-text');
     app.querySelectorAll('[data-tpl]').forEach((b) => b.addEventListener('click', () => {
       waText.value = tpls.find((t) => t.key === b.dataset.tpl).text;
@@ -937,6 +1036,7 @@
       if (!S || Date.now() - lastRefresh > 4000) await refresh();
       if (page === 'organizer') return await viewOrganizer();
       if (!S.me) {
+        if (page === 'lunch' && S.lunchVisible) return await viewLunch(); // organizer preview
         if (page === 'join') return viewJoin();
         if (page === 'decline') return viewDecline();
         if (page === 'signin') return await viewSignin(arg);
@@ -952,6 +1052,7 @@
         case 'thread': return await viewThread(arg === 'santa' ? 'santa' : 'giftee');
         case 'wall': return await viewWall();
         case 'settings': return await viewSettings();
+        case 'lunch': return await viewLunch();
         default: return await viewHome();
       }
     } catch (err) {

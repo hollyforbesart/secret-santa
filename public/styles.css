@@ -128,6 +128,16 @@ input:focus, textarea:focus, select:focus { outline: 3px solid rgba(23,105,58,.3
 .lightbox { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.88); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; cursor: zoom-out; }
 .lightbox img { max-width: 100%; max-height: 82vh; border-radius: 12px; }
 .lightbox .lb-close { color: #fff; font-weight: 800; margin-top: 14px; font-size: 1.1rem; }
+.lunch-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.lunch-item:last-of-type { border-bottom: none; }
+.lunch-item .li-text { font-weight: 700; font-size: 1.15rem; overflow-wrap: anywhere; }
+.lunch-item .li-who { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lunch-item .li-who .btn.small { margin: 0; }
+.lunch-add { margin-top: 12px; }
+.row-inline { display: flex; gap: 8px; }
+.row-inline input { margin: 0 !important; flex: 1; min-width: 0; }
+.row-inline .btn.small { margin: 0; }
+.tabs.five a { font-size: .8rem; }
 .about dt { font-weight: 800; margin-top: 8px; }
 .about dd { margin: 0 0 4px; }
 

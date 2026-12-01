@@ -17,6 +17,12 @@ const DEFAULT_SETTINGS = {
   exchange_note: '',
   draw_status: 'open', // open | drawing | drawn
   late_join: '0',
+  // Christmas lunch (potluck). Hidden from the family until lunch_visible = '1'.
+  lunch_visible: '0',
+  lunch_date: 'Christmas Day',
+  lunch_time: 'TBD',
+  lunch_place: "Ma's House (Family House)",
+  lunch_note: "It's a potluck! Pick something that's needed, or add what you're bringing.",
   // One household per line. People in the same household never draw each other.
   // Matched on first name when someone RSVPs (the organizer can change it later).
   households: [
@@ -86,6 +92,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, person_id INTEGER NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, url TEXT NOT NULL DEFAULT '/', created_at TEXT NOT NULL, pushed_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS wish_photos (wish_id INTEGER PRIMARY KEY, person_id INTEGER NOT NULL, mime TEXT NOT NULL, data TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS lunch_items (id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, text TEXT NOT NULL, bringer_id INTEGER, needed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, text TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_msg_pair ON messages(giver_id, receiver_id)`,
   `CREATE INDEX IF NOT EXISTS idx_notif_person ON notifications(person_id, id)`,
@@ -536,6 +543,7 @@ async function handleApi(req, env, ctx, url) {
     return json({
       settings: publicSettings(s), phase, rsvpOpen: rsvpOpen(s), drawNoun: s.draw_error && phase !== 'drawn' ? 'delayed' : '',
       participants: participants.map((p) => p.name), me: meOut,
+      lunchVisible: s.lunch_visible === '1' || (await isAdmin(env, req)),
       vapidPublicKey: (await getVapid(env, s)).pub, emailEnabled: emailEnabled(env), timeZone: TZ,
     });
   }
@@ -791,6 +799,53 @@ async function handleApi(req, env, ctx, url) {
     return json({ ok: true });
   }
 
+  // ---------- Christmas lunch (no notifications are sent from here)
+  if (route('GET', '/api/lunch')) {
+    const s = await getSettings(env);
+    const admin = await isAdmin(env, req);
+    const me = await currentPerson(env, req);
+    if (!me && !admin) fail(401, 'Please sign in again.');
+    if (s.lunch_visible !== '1' && !admin) fail(404, 'The lunch page is not ready yet.');
+    const { results } = await env.DB.prepare(
+      `SELECT l.id, l.category, l.text, l.needed, l.bringer_id, p.name AS bringer FROM lunch_items l LEFT JOIN people p ON p.id = l.bringer_id ORDER BY l.id`
+    ).all();
+    return json({
+      visible: s.lunch_visible === '1', admin,
+      details: { date: s.lunch_date, time: s.lunch_time, place: s.lunch_place, note: s.lunch_note },
+      items: results.map((r) => ({ id: r.id, category: r.category, text: r.text, needed: !!r.needed, bringer: r.bringer_id ? r.bringer || 'Someone' : null, mine: !!me && r.bringer_id === me.id })),
+    });
+  }
+  const LUNCH_CATS = ['meats', 'sides', 'drinks', 'desserts'];
+  const lunchOpen = async () => {
+    const s = await getSettings(env);
+    if (s.lunch_visible !== '1' && !(await isAdmin(env, req))) fail(404, 'The lunch page is not ready yet.');
+  };
+  if (route('POST', '/api/lunch/items')) {
+    const me = await requirePerson(env, req);
+    await lunchOpen();
+    const b = await readBody(req);
+    const text = clip(b.text, 120);
+    if (!LUNCH_CATS.includes(b.category)) fail(400, 'Please pick a category.');
+    if (!text) fail(400, "Please type what you're bringing.");
+    await env.DB.prepare('INSERT INTO lunch_items (category, text, bringer_id, needed, created_at) VALUES (?, ?, ?, 0, ?)').bind(b.category, text, me.id, nowIso()).run();
+    return json({ ok: true });
+  }
+  if (method === 'POST' && (match = path.match(/^\/api\/lunch\/items\/(\d+)\/(claim|unclaim)$/))) {
+    const me = await requirePerson(env, req);
+    await lunchOpen();
+    const item = await env.DB.prepare('SELECT * FROM lunch_items WHERE id = ?').bind(Number(match[1])).first();
+    if (!item) fail(404, 'That item was removed.');
+    if (match[2] === 'claim') {
+      if (item.bringer_id && item.bringer_id !== me.id) fail(400, 'Someone already said they would bring that. Pick another one, or add your own!');
+      await env.DB.prepare('UPDATE lunch_items SET bringer_id = ? WHERE id = ?').bind(me.id, item.id).run();
+    } else {
+      if (item.bringer_id !== me.id) fail(400, "That isn't on your list.");
+      if (item.needed) await env.DB.prepare('UPDATE lunch_items SET bringer_id = NULL WHERE id = ?').bind(item.id).run();
+      else await env.DB.prepare('DELETE FROM lunch_items WHERE id = ?').bind(item.id).run();
+    }
+    return json({ ok: true });
+  }
+
   // ---------- push
   if (route('POST', '/api/push/subscribe')) {
     const me = await requirePerson(env, req);
@@ -885,7 +940,7 @@ async function handleAdmin(req, env, ctx, path, method) {
       unmatched = results.map((r) => r.name);
     }
     return json({
-      settings: { ...publicSettings(s), late_join: s.late_join, households: s.households },
+      settings: { ...publicSettings(s), late_join: s.late_join, households: s.households, lunch_visible: s.lunch_visible, lunch_date: s.lunch_date, lunch_time: s.lunch_time, lunch_place: s.lunch_place, lunch_note: s.lunch_note },
       phase: phaseOf(s), rsvpOpen: rsvpOpen(s), drawError: s.draw_error || '', drawnAt: s.drawn_at || '',
       people: people.map((p) => ({ ...p, email: !!p.email, spun: !!p.spun_at, locked: !!(p.locked_until && Date.now() < Date.parse(p.locked_until)) })),
       unmatched, log, emailEnabled: emailEnabled(env), opsEnabled: !!env.OPS_KEY,
@@ -895,7 +950,8 @@ async function handleAdmin(req, env, ctx, path, method) {
   if (route('POST', '/api/admin/settings')) {
     const b = await readBody(req);
     const s = await getSettings(env);
-    for (const k of ['title', 'welcome', 'organizer_name', 'budget', 'budget_note', 'exchange_note']) if (b[k] !== undefined) await setSetting(env, k, clip(b[k], k === 'welcome' ? 600 : 200));
+    for (const k of ['title', 'welcome', 'organizer_name', 'budget', 'budget_note', 'exchange_note', 'lunch_date', 'lunch_time', 'lunch_place', 'lunch_note']) if (b[k] !== undefined) await setSetting(env, k, clip(b[k], ['welcome', 'lunch_note'].includes(k) ? 600 : 200));
+    if (b.lunch_visible !== undefined) await setSetting(env, 'lunch_visible', b.lunch_visible ? '1' : '0');
     for (const k of ['rsvp_deadline', 'draw_at']) {
       if (b[k] === undefined) continue;
       const v = b[k] ? new Date(b[k]).toISOString() : '';
@@ -990,6 +1046,19 @@ async function handleAdmin(req, env, ctx, path, method) {
     return json({ ok: true });
   }
 
+  if (route('POST', '/api/admin/lunch/items')) {
+    const b = await readBody(req);
+    const text = clip(b.text, 120);
+    if (!['meats', 'sides', 'drinks', 'desserts'].includes(b.category)) fail(400, 'Please pick a category.');
+    if (!text) fail(400, "Please type what's needed.");
+    await env.DB.prepare('INSERT INTO lunch_items (category, text, bringer_id, needed, created_at) VALUES (?, ?, NULL, 1, ?)').bind(b.category, text, nowIso()).run();
+    return json({ ok: true });
+  }
+  if ((match = path.match(/^\/api\/admin\/lunch\/items\/(\d+)$/)) && method === 'DELETE') {
+    await env.DB.prepare('DELETE FROM lunch_items WHERE id = ?').bind(Number(match[1])).run();
+    return json({ ok: true });
+  }
+
   if (route('POST', '/api/admin/test-email')) {
     if (!emailEnabled(env)) fail(400, 'Email is not set up yet. Add BREVO_API_KEY and EMAIL_FROM in Cloudflare, then deploy again.');
     const b = await readBody(req);
@@ -1021,7 +1090,7 @@ async function handleAdmin(req, env, ctx, path, method) {
     const b = await readBody(req);
     if (b.confirm !== 'RESET') fail(400, 'Type RESET to confirm.');
     await env.DB.batch([
-      ...['people', 'sessions', 'matches', 'wishes', 'wish_photos', 'messages', 'wall', 'push_subs', 'notifications'].map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
+      ...['people', 'sessions', 'matches', 'wishes', 'wish_photos', 'lunch_items', 'messages', 'wall', 'push_subs', 'notifications'].map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
       env.DB.prepare(`UPDATE settings SET value = 'open' WHERE key = 'draw_status'`),
       env.DB.prepare(`DELETE FROM settings WHERE key IN ('draw_error', 'draw_error_for', 'drawn_at')`),
     ]);
