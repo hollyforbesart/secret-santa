@@ -122,7 +122,7 @@
       t.push({ key: 'lunch', label: '🍗 Lunch menu', text: [
         `🎅 *Secret Santa Update:*`,
         `\n🍗 Christmas lunch is a potluck${st.lunch_place ? ` at ${st.lunch_place}` : ''}${st.lunch_date ? ` on ${st.lunch_date}` : ''}${st.lunch_time && !/^tbd$/i.test(st.lunch_time) ? ` at ${st.lunch_time}` : ''}!`,
-        `\n📋 Open the link, tap the 🍗 Lunch tab, and pick something that's still needed or add what you're bringing:`, link,
+        `\n📋 Open the link, and pick something that's still needed or add what you're bringing:`, `${location.origin}/lunch`,
         days > 1 ? `\n⏳ Christmas is ${days} days away!` : '',
       ].filter(Boolean).join('\n') });
     }

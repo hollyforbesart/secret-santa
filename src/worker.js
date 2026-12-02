@@ -1105,6 +1105,16 @@ async function handleAdmin(req, env, ctx, path, method) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // Share link for the lunch page: its own WhatsApp preview, then opens the Lunch tab.
+    if (url.pathname === '/lunch' || url.pathname === '/lunch/') {
+      const page = await env.ASSETS.fetch(new Request(new URL('/', url), request));
+      let html = await page.text();
+      html = html
+        .replace(/<meta property="og:title" content="[^"]*">/, '<meta property="og:title" content="🍗 Family Christmas Lunch">')
+        .replace(/<meta property="og:description" content="[^"]*">/, '<meta property="og:description" content="Potluck on Christmas Day — see what\'s needed and sign up to bring something!">')
+        .replace('<head>', '<head><script>if(!location.hash)location.replace("/#lunch")</script>');
+      return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+    }
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
       await ensureSchema(env);
