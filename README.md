@@ -4,6 +4,19 @@ Live at https://family-secret-santa.hollyforbesart.workers.dev
 
 A simple Secret Santa site for the family. No accounts and no email verification: people tap the link, say yes, and pick a 4-number PIN.
 
+## Organizer page
+
+**Link:** https://family-secret-santa.hollyforbesart.workers.dev/#organizer
+
+**Forgot the password?** Look it up or change it in Cloudflare. No code or deploy is needed.
+1. Sign in at https://dash.cloudflare.com.
+2. Go to **Workers & Pages** and open **family-secret-santa**.
+3. Open **Settings**, then **Variables and Secrets**.
+4. Find **ADMIN_PASSWORD**. Cloudflare hides a secret's value, so you can't read the old one. Press **Edit**, type a new password and **Deploy**.
+5. Sign in at the organizer link with the new password. Family members aren't affected.
+
+Tip: save the password in your phone's password manager or notes, under "Secret Santa organizer".
+
 ## What it does
 
 - **One shareable link.** Anyone can RSVP yes or no and forward the link on WhatsApp.
@@ -14,7 +27,7 @@ A simple Secret Santa site for the family. No accounts and no email verification
 - **Anonymous messages**: ask your person a question without them knowing it's you, and answer your own Secret Santa.
 - **Family Chat** wall and organizer announcements.
 - **Notifications**: push notifications (Android; iPhone after "Add to Home Screen") and optional email.
-- **Organizer page** at `/#organizer`: dates, budget, households, who's in, who has spun, PIN resets, removing people, late joiners. **It never shows who drew whom.**
+- **Organizer page** at `/#organizer`: dates, budget, households, who's in, who has spun, PIN resets, removing people, late joiners. **It never shows who drew whom for the current year** (past years appear under 📜 Past draws after each reset).
 - **Fix-ups without peeking**: if someone leaves or joins after the draw, the loop is patched automatically, and only the affected person is told their match changed.
 - **Sealed list** (`GET /api/ops/matches` with `Authorization: Bearer <OPS_KEY>`): for a trusted helper (e.g. a Claude session) to check the draw if something goes wrong. Each look is recorded in the organizer's activity log.
 
@@ -53,7 +66,7 @@ Do a practice round with a few people, then on the organizer page press **Start 
 
 ## Running it again next year
 
-Everything is done from the organizer page: `https://family-secret-santa.hollyforbesart.workers.dev/#organizer` (organizer password: the `ADMIN_PASSWORD` secret in Cloudflare).
+Everything is done from the organizer page: https://family-secret-santa.hollyforbesart.workers.dev/#organizer (password: see **Organizer page** above).
 
 **1. The reset (already scheduled for 2026).** The site starts a new exchange automatically at **Dec 31, 2026, 11:59 PM Trinidad time**. You can change or clear that date in the **🔁 Next year's exchange** card, or press **Start a new exchange now** (type `RESET`) to do it right away.
 
