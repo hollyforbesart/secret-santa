@@ -991,6 +991,16 @@ async function handleApi(req, env, ctx, url) {
     return json({ matches: results });
   }
 
+  if (route('GET', '/api/ops/wishes')) {
+    const auth = req.headers.get('authorization') || '';
+    if (!env.OPS_KEY || !timingSafeEqual(auth, `Bearer ${env.OPS_KEY}`)) fail(404, 'Not found');
+    const { results: people } = await env.DB.prepare(`SELECT id FROM people WHERE rsvp = 'yes' AND removed = 0 ORDER BY name COLLATE NOCASE`).all();
+    const lists = [];
+    for (const p of people) lists.push(await wishlistOf(env, p.id));
+    await addLog(env, 'The wish lists were looked at by the helper key.');
+    return json({ lists });
+  }
+
   fail(404, 'Not found');
 }
 
@@ -1168,6 +1178,19 @@ async function handleAdmin(req, env, ctx, path, method) {
     const b = await readBody(req);
     if (b.confirm !== 'RESET') fail(400, 'Type RESET to confirm.');
     return json({ ok: true, ...(await startNewExchange(env, 'by the organizer')) });
+  }
+
+  if (route('POST', '/api/admin/save-history')) {
+    const s = await getSettings(env);
+    if (phaseOf(s) !== 'drawn') fail(400, 'Names have not been drawn yet.');
+    const year = String(new Date(s.drawn_at || Date.now()).getUTCFullYear());
+    const { results: pairs } = await env.DB.prepare(
+      `SELECT g.name giver, r.name receiver FROM matches m JOIN people g ON g.id = m.giver_id JOIN people r ON r.id = m.receiver_id`
+    ).all();
+    await env.DB.batch([env.DB.prepare('DELETE FROM past_pairs WHERE year = ?').bind(year),
+      ...pairs.map((p) => env.DB.prepare('INSERT INTO past_pairs (year, giver, receiver) VALUES (?, ?, ?)').bind(year, p.giver, p.receiver))]);
+    await addLog(env, `Organizer added the ${year} pairs to Past draws.`);
+    return json({ ok: true, saved: pairs.length });
   }
 
   if (route('POST', '/api/admin/forget-past-pairs')) {

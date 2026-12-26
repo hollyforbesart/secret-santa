@@ -928,6 +928,7 @@
         <input id="reset_at" type="datetime-local" value="${toLocalInput(st.reset_at)}">
         <button class="btn small" type="submit">Save reset date</button>
         <button class="btn small red" type="button" data-act="reset-all" style="margin-top:10px">Start a new exchange now</button>
+        ${o.phase === 'drawn' ? `<button class="btn small white" type="button" data-act="save-history" style="margin-top:10px">📜 Show this year's pairs in Past draws</button><p class="small-text muted">Only press this after the gifts are exchanged. It shows who drew whom.</p>` : ''}
         ${o.pastPairs && o.pastPairs.c ? '<button class="link-btn" type="button" data-act="forget-pairs">Forget past pairs</button>' : ''}</form>
 
       ${o.history && o.history.length ? `<div class="card"><details><summary>📜 Past draws</summary>
@@ -1039,6 +1040,10 @@
       e.preventDefault();
       await api('/api/admin/settings', { method: 'POST', body: { reset_at: fromLocalInput(e.target.elements.namedItem('reset_at').value) } });
       toast('Reset date saved.'); reload();
+    });
+    app.querySelector('[data-act=save-history]')?.addEventListener('click', async () => {
+      if (!confirm("This shows who drew whom this year in Past draws. Gifts all exchanged?")) return;
+      await api('/api/admin/save-history', { method: 'POST' }); toast('Added to Past draws.'); reload();
     });
     app.querySelector('[data-act=forget-pairs]')?.addEventListener('click', async () => {
       if (!confirm("Forget last year's pairs? Then anyone could draw the same person again.")) return;
