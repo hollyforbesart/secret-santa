@@ -921,9 +921,20 @@
 
       <div class="card"><h3>🧾 Activity</h3><div class="log">${o.log.map((l) => `<div><span class="muted small-text">${esc(fmtWhen(l.at))}</span><br>${esc(l.text)}</div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div></div>
 
-      <div class="card"><details><summary>⚠️ Practice run tools</summary>
-        <p class="small-text">After a practice run, this clears everyone out (people, wish lists, messages, draw). Dates and settings are kept.</p>
-        <button class="btn small red" data-act="reset-all">Clear everyone out</button></details>
+      <form class="card" id="next-form" novalidate><h3>🔁 Next year's exchange</h3>
+        <p class="small-text">Starting a new exchange saves this year's pairs (so nobody draws the same person again), then clears everyone out: people, wish lists, chats, lunch and the draw. Households and settings are kept. Everyone signs up again with the same link.</p>
+        <p class="small-text">${o.pastPairs && o.pastPairs.c ? `🔒 Remembering <strong>${o.pastPairs.c}</strong> pairs from ${esc(o.pastPairs.y)} — they won't be drawn again.` : 'No past pairs saved yet.'}</p>
+        <label for="reset_at">Start a new exchange automatically on<span class="hint">Leave blank for no automatic reset</span></label>
+        <input id="reset_at" type="datetime-local" value="${toLocalInput(st.reset_at)}">
+        <button class="btn small" type="submit">Save reset date</button>
+        <button class="btn small red" type="button" data-act="reset-all" style="margin-top:10px">Start a new exchange now</button>
+        ${o.pastPairs && o.pastPairs.c ? '<button class="link-btn" type="button" data-act="forget-pairs">Forget past pairs</button>' : ''}</form>
+
+      ${o.history && o.history.length ? `<div class="card"><details><summary>📜 Past draws</summary>
+        ${[...new Set(o.history.map((h) => h.year))].map((y) => `<h4>${esc(y)}</h4>${o.history.filter((h) => h.year === y).map((h) => `<div>🎁 ${esc(h.giver)} → ${esc(h.receiver)}</div>`).join('')}`).join('')}
+      </details></div>` : ''}
+
+      <div class="card"><details><summary>⚙️ More tools</summary>
         ${o.emailEnabled ? `<form id="test-email" class="row" style="margin-top:12px" novalidate><input id="te" type="email" placeholder="Your email" style="margin:0"><button class="btn small white" type="submit" style="flex:0 0 auto">Send test email</button></form>` : ''}
         <p class="small-text muted" style="margin-top:12px">Email alerts: ${o.emailEnabled ? 'on ✅' : 'not set up'} · Helper key for the sealed list: ${o.opsEnabled ? 'set up ✅' : 'not set up'}</p>
         <button class="link-btn" data-act="admin-logout">Sign out of organizer</button></div>`;
@@ -1020,9 +1031,18 @@
       });
     });
     app.querySelector('[data-act=reset-all]').addEventListener('click', async () => {
-      const c = prompt('This removes EVERYONE and all wish lists, messages and the draw.\nType RESET to confirm:');
+      const c = prompt("This saves this year's pairs, then removes EVERYONE and all wish lists, messages and the draw.\nType RESET to confirm:");
       if (c !== 'RESET') return;
-      await api('/api/admin/reset-all', { method: 'POST', body: { confirm: 'RESET' } }); toast('Cleared. Fresh start!'); reload();
+      await api('/api/admin/reset-all', { method: 'POST', body: { confirm: 'RESET' } }); toast('New exchange started! Set the new dates.'); reload();
+    });
+    app.querySelector('#next-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await api('/api/admin/settings', { method: 'POST', body: { reset_at: fromLocalInput(e.target.elements.namedItem('reset_at').value) } });
+      toast('Reset date saved.'); reload();
+    });
+    app.querySelector('[data-act=forget-pairs]')?.addEventListener('click', async () => {
+      if (!confirm("Forget last year's pairs? Then anyone could draw the same person again.")) return;
+      await api('/api/admin/forget-past-pairs', { method: 'POST' }); toast('Past pairs forgotten.'); reload();
     });
     app.querySelector('[data-act=admin-logout]').addEventListener('click', async () => { await api('/api/admin/logout', { method: 'POST' }); go(''); });
   }

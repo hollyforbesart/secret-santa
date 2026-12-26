@@ -63,3 +63,16 @@ test('small groups where one big loop is impossible still get a fair draw', () =
     pairs.forEach(([g, r]) => assert.ok(canGive(g, r)));
   }
 });
+
+test("last year's pairs are avoided when possible", () => {
+  const people = ['A', 'B', 'C', 'D', 'E'].map((n, i) => ({ id: i + 1, name: n, household: '' }));
+  people[0].avoid = new Set(['b']);
+  people[1].avoid = new Set(['c']);
+  for (let t = 0; t < 200; t++) {
+    const pairs = findDraw(people);
+    for (const [g, r] of pairs) {
+      assert.ok(!(g.name === 'A' && r.name === 'B'));
+      assert.ok(!(g.name === 'B' && r.name === 'C'));
+    }
+  }
+});

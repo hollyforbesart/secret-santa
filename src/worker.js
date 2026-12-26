@@ -93,6 +93,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, url TEXT NOT NULL DEFAULT '/', created_at TEXT NOT NULL, pushed_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS wish_photos (wish_id INTEGER PRIMARY KEY, person_id INTEGER NOT NULL, mime TEXT NOT NULL, data TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS lunch_items (id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, text TEXT NOT NULL, bringer_id INTEGER, needed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`,
+  // Who gave to whom in past years (by name), so the same pairs aren't drawn again.
+  `CREATE TABLE IF NOT EXISTS past_pairs (id INTEGER PRIMARY KEY AUTOINCREMENT, year TEXT NOT NULL, giver TEXT NOT NULL, receiver TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, text TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_msg_pair ON messages(giver_id, receiver_id)`,
   `CREATE INDEX IF NOT EXISTS idx_notif_person ON notifications(person_id, id)`,
@@ -244,8 +246,11 @@ async function requireAdmin(env, req) {
 
 // ---------------------------------------------------------------- draw logic
 const hhSet = (s) => String(s || '').split('+').map(hhKey).filter(Boolean);
+// a.avoid (optional): a Set of name keys a shouldn't give to (last year's pairs).
+const firstKey = (n) => String(n || '').trim().toLowerCase().split(/\s+/)[0];
 const canGive = (a, b) => {
   if (a.id === b.id) return false;
+  if (a.avoid && b.name && a.avoid.has(String(b.name).trim().toLowerCase())) return false;
   const theirs = hhSet(b.household);
   return !hhSet(a.household).some((h) => theirs.includes(h));
 };
@@ -307,7 +312,13 @@ async function runDraw(env, ctx, { manual = false } = {}) {
   try {
     const { results: people } = await env.DB.prepare(`SELECT id, name, household FROM people WHERE rsvp = 'yes' AND removed = 0`).all();
     if (people.length < 3) throw new Error(`Only ${people.length} ${people.length === 1 ? 'person has' : 'people have'} said yes — at least 3 are needed.`);
-    const pairs = findDraw(people);
+    const avoided = await attachPastPairs(env, people);
+    let pairs = findDraw(people);
+    if (!pairs && avoided) {
+      for (const p of people) delete p.avoid;
+      pairs = findDraw(people);
+      if (pairs) await addLog(env, "Couldn't keep everyone away from last year's person, so last year's pairs were allowed this time.");
+    }
     if (!pairs) throw new Error('Could not find a fair draw with the household rules. Try removing a household block or two.');
     const cycle = pairs.map(([g]) => g);
     const t = nowIso();
@@ -339,7 +350,72 @@ async function runDraw(env, ctx, { manual = false } = {}) {
   }
 }
 
+// Loads past pairs onto each person as p.avoid. Matches by full name, or by first name
+// when only one person this year has that first name. Returns how many rules apply.
+async function attachPastPairs(env, people) {
+  const yr = (await env.DB.prepare(`SELECT value FROM settings WHERE key = 'avoid_year'`).first())?.value;
+  if (!yr) return 0;
+  const { results } = await env.DB.prepare('SELECT giver, receiver FROM past_pairs WHERE year = ?').bind(yr).all();
+  if (!results.length) return 0;
+  const firstCount = new Map();
+  for (const p of people) firstCount.set(firstKey(p.name), (firstCount.get(firstKey(p.name)) || 0) + 1);
+  const keysOf = (name) => {
+    const full = String(name).trim().toLowerCase();
+    return firstCount.get(firstKey(name)) === 1 ? [full, firstKey(name)] : [full];
+  };
+  let n = 0;
+  for (const g of people) {
+    const mine = new Set(keysOf(g.name));
+    const avoid = new Set();
+    for (const r of results) {
+      const gk = String(r.giver).trim().toLowerCase();
+      if (mine.has(gk) || mine.has(firstKey(gk))) { avoid.add(String(r.receiver).trim().toLowerCase()); }
+    }
+    // Only keep receiver keys that point at exactly one person this year.
+    const byKey = new Set();
+    for (const k of avoid) {
+      const hits = people.filter((p) => p.name.trim().toLowerCase() === k || (firstCount.get(firstKey(p.name)) === 1 && firstKey(p.name) === firstKey(k)));
+      if (hits.length === 1) { byKey.add(hits[0].name.trim().toLowerCase()); n++; }
+    }
+    if (byKey.size) g.avoid = byKey;
+  }
+  return n;
+}
+
+// Saves this year's pairs, then clears people, wish lists, chat, lunch and the draw
+// so a new exchange can start. Settings and households are kept; dates are cleared.
+async function startNewExchange(env, why) {
+  const s = await getSettings(env);
+  const { results: pairs } = await env.DB.prepare(
+    `SELECT g.name giver, r.name receiver FROM matches m JOIN people g ON g.id = m.giver_id JOIN people r ON r.id = m.receiver_id`
+  ).all();
+  const year = String(new Date(s.drawn_at || Date.now()).getUTCFullYear());
+  const next = String(Number(year) + 1);
+  await env.DB.batch([
+    // Every year is kept as history; only the newest year is used to avoid repeats.
+    ...(pairs.length ? [env.DB.prepare('DELETE FROM past_pairs WHERE year = ?').bind(year),
+      env.DB.prepare(`INSERT INTO settings (key, value) VALUES ('avoid_year', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(year)] : []),
+    ...pairs.map((p) => env.DB.prepare('INSERT INTO past_pairs (year, giver, receiver) VALUES (?, ?, ?)').bind(year, p.giver, p.receiver)),
+    ...['people', 'sessions', 'matches', 'wishes', 'wish_photos', 'lunch_items', 'messages', 'wall', 'push_subs', 'notifications'].map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
+    env.DB.prepare(`INSERT INTO settings (key, value) VALUES ('draw_status', 'open') ON CONFLICT(key) DO UPDATE SET value = 'open'`),
+    env.DB.prepare(`DELETE FROM settings WHERE key IN ('draw_error', 'draw_error_for', 'drawn_at', 'reset_at')`),
+    ...[['rsvp_deadline', ''], ['draw_at', ''], ['late_join', '0'], ['lunch_visible', '0'],
+      ['title', String(s.title || DEFAULT_SETTINGS.title).replace(/\b20\d\d\b/, next)]]
+      .map(([k, v]) => env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(k, v)),
+  ]);
+  await addLog(env, `New exchange started (${why}). ${pairs.length} pairs from ${year} saved so they won't be drawn again. Set new dates to open sign-ups.`);
+  return { saved: pairs.length };
+}
+
+async function maybeReset(env) {
+  const s = await getSettings(env);
+  if (!s.reset_at || Date.now() < Date.parse(s.reset_at)) return;
+  const claim = await env.DB.prepare(`DELETE FROM settings WHERE key = 'reset_at' AND value = ?`).bind(s.reset_at).run();
+  if (claim.meta.changes) await startNewExchange(env, 'automatic reset');
+}
+
 async function maybeAutoDraw(env, ctx) {
+  await maybeReset(env);
   const s = await getSettings(env);
   if (s.draw_status !== 'open' || !s.draw_at) return;
   if (Date.now() < Date.parse(s.draw_at)) return;
@@ -940,7 +1016,9 @@ async function handleAdmin(req, env, ctx, path, method) {
       unmatched = results.map((r) => r.name);
     }
     return json({
-      settings: { ...publicSettings(s), late_join: s.late_join, households: s.households, lunch_visible: s.lunch_visible, lunch_date: s.lunch_date, lunch_time: s.lunch_time, lunch_place: s.lunch_place, lunch_note: s.lunch_note },
+      settings: { ...publicSettings(s), late_join: s.late_join, households: s.households, lunch_visible: s.lunch_visible, lunch_date: s.lunch_date, lunch_time: s.lunch_time, lunch_place: s.lunch_place, lunch_note: s.lunch_note, reset_at: s.reset_at || '' },
+      pastPairs: (await env.DB.prepare(`SELECT COUNT(*) c, MAX(year) y FROM past_pairs WHERE year = (SELECT value FROM settings WHERE key = 'avoid_year')`).first()),
+      history: (await env.DB.prepare('SELECT year, giver, receiver FROM past_pairs ORDER BY year DESC, giver COLLATE NOCASE').all()).results,
       phase: phaseOf(s), rsvpOpen: rsvpOpen(s), drawError: s.draw_error || '', drawnAt: s.drawn_at || '',
       people: people.map((p) => ({ ...p, email: !!p.email, spun: !!p.spun_at, locked: !!(p.locked_until && Date.now() < Date.parse(p.locked_until)) })),
       unmatched, log, emailEnabled: emailEnabled(env), opsEnabled: !!env.OPS_KEY,
@@ -952,7 +1030,7 @@ async function handleAdmin(req, env, ctx, path, method) {
     const s = await getSettings(env);
     for (const k of ['title', 'welcome', 'organizer_name', 'budget', 'budget_note', 'exchange_note', 'lunch_date', 'lunch_time', 'lunch_place', 'lunch_note']) if (b[k] !== undefined) await setSetting(env, k, clip(b[k], ['welcome', 'lunch_note'].includes(k) ? 600 : 200));
     if (b.lunch_visible !== undefined) await setSetting(env, 'lunch_visible', b.lunch_visible ? '1' : '0');
-    for (const k of ['rsvp_deadline', 'draw_at']) {
+    for (const k of ['rsvp_deadline', 'draw_at', 'reset_at']) {
       if (b[k] === undefined) continue;
       const v = b[k] ? new Date(b[k]).toISOString() : '';
       await setSetting(env, k, v);
@@ -1089,12 +1167,12 @@ async function handleAdmin(req, env, ctx, path, method) {
   if (route('POST', '/api/admin/reset-all')) {
     const b = await readBody(req);
     if (b.confirm !== 'RESET') fail(400, 'Type RESET to confirm.');
-    await env.DB.batch([
-      ...['people', 'sessions', 'matches', 'wishes', 'wish_photos', 'lunch_items', 'messages', 'wall', 'push_subs', 'notifications'].map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
-      env.DB.prepare(`UPDATE settings SET value = 'open' WHERE key = 'draw_status'`),
-      env.DB.prepare(`DELETE FROM settings WHERE key IN ('draw_error', 'draw_error_for', 'drawn_at')`),
-    ]);
-    await addLog(env, 'Organizer cleared everyone out (fresh start). Settings were kept.');
+    return json({ ok: true, ...(await startNewExchange(env, 'by the organizer')) });
+  }
+
+  if (route('POST', '/api/admin/forget-past-pairs')) {
+    await env.DB.prepare(`DELETE FROM settings WHERE key = 'avoid_year'`).run();
+    await addLog(env, "Organizer turned off last year's pairs (still kept in Past draws). Anyone can draw anyone again (households still apply).");
     return json({ ok: true });
   }
 
@@ -1134,4 +1212,4 @@ export default {
   },
 };
 
-export { findCycle, findDraw, canGive };
+export { findCycle, findDraw, canGive, attachPastPairs };

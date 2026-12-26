@@ -49,4 +49,32 @@ npm test         # draw logic tests
 
 ## Practice run
 
-Do a practice round with a few people, then on the organizer page open **Practice run tools → Clear everyone out**. Dates and settings are kept.
+Do a practice round with a few people, then on the organizer page press **Start a new exchange now** (in the "Next year's exchange" card). Note: this also saves the practice pairs as "don't repeat" pairs; press **Forget past pairs** afterwards if you don't want that. (The practice pairs will also show in Past draws.)
+
+## Running it again next year
+
+Everything is done from the organizer page: `https://family-secret-santa.hollyforbesart.workers.dev/#organizer` (organizer password: the `ADMIN_PASSWORD` secret in Cloudflare).
+
+**1. The reset (already scheduled for 2026).** The site starts a new exchange automatically at **Dec 31, 2026, 11:59 PM Trinidad time**. You can change or clear that date in the **🔁 Next year's exchange** card, or press **Start a new exchange now** (type `RESET`) to do it right away.
+
+A new exchange:
+- **saves this year's pairs** (who gave to whom), so nobody draws the same person next year;
+- **clears out** everyone, PINs, wish lists, photos, anonymous messages, the Family Chat, the lunch list and the draw;
+- **keeps** the households, budget, organizer name and other settings;
+- changes the title's year (e.g. "Family Secret Santa 2026" becomes "…2027");
+- clears the RSVP and draw dates and hides the lunch page, so nothing happens until you set new dates.
+
+**2. When you're ready to start next year's exchange:**
+1. Sign in at `/#organizer`.
+2. Check the **Households** box (one family per line) and the budget.
+3. Set **RSVP by** and **Draw names on**, then save. Sign-ups open right away.
+4. Share the usual link in WhatsApp (the organizer page has ready-made WhatsApp messages).
+5. Everyone signs up again with a new PIN. Names are drawn on the date you set.
+
+**How "don't repeat" works.** Last year's pairs are matched by name (full name, or first name when only one person has it). The draw avoids them along with the household rule. If both rules together make a fair draw impossible (rare, usually only in very small groups), the draw allows last year's pairs and notes it in the Activity log. Only the most recent year is used to avoid repeats. **Forget past pairs** turns that off (the pairs stay in the history).
+
+**History.** Every year's pairs are kept on the organizer page under **📜 Past draws** (who gave to whom, by year). They appear there once that year's exchange is reset.
+
+**For next Christmas** (optional): to schedule the following reset, put a date in "Start a new exchange automatically on" and press **Save reset date**.
+
+**If something goes wrong:** the sealed list can be read with the `OPS_KEY` secret: `GET /api/ops/matches` with the header `Authorization: Bearer <OPS_KEY>`. Each look is noted in the Activity log.
